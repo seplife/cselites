@@ -9,6 +9,10 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+/* =====================================================
+   Protection CSRF
+   ===================================================== */
+
 /**
  * Génère un token CSRF sécurisé
  */
@@ -20,17 +24,17 @@ function generateCSRFToken() {
 }
 
 /**
- * Vérifie un token CSRF
+ * Vérifie un token CSRF soumis
  */
-function verifyCSRFToken($token) {
+function validateCSRFToken($token) {
     return isset($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], $token);
 }
 
-/**
- * Protection contre les attaques par force brute
- */
+/* =====================================================
+   Protection brute-force et entrée utilisateur
+   ===================================================== */
+
 function checkRateLimit($identifier, $maxAttempts = 5, $timeWindow = 300) {
-    // Plus besoin de session_start ici
     $key = 'rate_limit_' . hash('sha256', $identifier);
     $now = time();
 
@@ -40,13 +44,11 @@ function checkRateLimit($identifier, $maxAttempts = 5, $timeWindow = 300) {
 
     $attempts = $_SESSION[$key];
 
-    // Reset si la fenêtre de temps est dépassée
     if ($now - $attempts['first_attempt'] > $timeWindow) {
         $_SESSION[$key] = ['count' => 1, 'first_attempt' => $now];
         return true;
     }
 
-    // Vérifier si limite atteinte
     if ($attempts['count'] >= $maxAttempts) {
         return false;
     }
@@ -56,7 +58,7 @@ function checkRateLimit($identifier, $maxAttempts = 5, $timeWindow = 300) {
 }
 
 /**
- * Validation et nettoyage des entrées
+ * Nettoyage des entrées
  */
 function sanitizeInput($input, $type = 'string') {
     switch ($type) {
@@ -87,32 +89,31 @@ function validatePassword($password) {
     return empty($errors) ? true : $errors;
 }
 
-/**
- * Chiffrement des données sensibles
- */
+/* =====================================================
+   Chiffrement des données
+   ===================================================== */
+
 function encryptData($data, $key = null) {
-    if ($key === null) $key = hash('sha256', DB_NAME . 'encryption_salt');
+    if ($key === null) $key = hash('sha256', DB_NAME . 'encryption_salt', true);
     $iv = random_bytes(16);
-    $encrypted = openssl_encrypt($data, 'AES-256-CBC', $key, 0, $iv);
+    $encrypted = openssl_encrypt($data, 'AES-256-CBC', $key, OPENSSL_RAW_DATA, $iv);
     return base64_encode($iv . $encrypted);
 }
 
-/**
- * Déchiffrement des données
- */
 function decryptData($encryptedData, $key = null) {
-    if ($key === null) $key = hash('sha256', DB_NAME . 'encryption_salt');
+    if ($key === null) $key = hash('sha256', DB_NAME . 'encryption_salt', true);
     $data = base64_decode($encryptedData);
     $iv = substr($data, 0, 16);
     $encrypted = substr($data, 16);
-    return openssl_decrypt($encrypted, 'AES-256-CBC', $key, 0, $iv);
+    return openssl_decrypt($encrypted, 'AES-256-CBC', $key, OPENSSL_RAW_DATA, $iv);
 }
 
-/**
- * Vérification des permissions utilisateur
- */
+/* =====================================================
+   Gestion des permissions et sécurité
+   ===================================================== */
+
 function hasPermission($permission, $userId = null) {
-    if ($userId === null && !estConnecte()) return false;
+    if ($userId === null && !isset($_SESSION['user_id'])) return false;
     $userId = $userId ?? $_SESSION['user_id'];
     $userType = $_SESSION['type_utilisateur'] ?? null;
 
@@ -127,227 +128,45 @@ function hasPermission($permission, $userId = null) {
     return in_array('*', $permissions[$userType]) || in_array($permission, $permissions[$userType]);
 }
 
-/**
- * Nettoyage des sessions expirées
- */
-function cleanExpiredSessions() {
-    global $pdo;
-    
-    if (!$pdo) return;
-    
-    try {
-        $stmt = $pdo->prepare("
-            DELETE FROM sessions_utilisateurs 
-            WHERE derniere_activite < DATE_SUB(NOW(), INTERVAL 3600 SECOND)
-        ");
-        $stmt->execute();
-    } catch (PDOException $e) {
-        error_log("Erreur nettoyage sessions : " . $e->getMessage());
+/* =====================================================
+   Contrôles d’accès par rôle
+   ===================================================== */
+
+function requireLogin() {
+    if (!isset($_SESSION['user'])) {
+        header("Location: ../login.php?error=login_required");
+        exit();
     }
 }
 
-/**
- * Log des tentatives de sécurité
- */
-function logSecurityEvent($event, $details = '', $severity = 'info') {
-    global $pdo;
-    
-    if (!$pdo) return;
-    
-    try {
-        $stmt = $pdo->prepare("
-            INSERT INTO security_logs (event_type, details, severity, ip_address, user_agent, date_event) 
-            VALUES (?, ?, ?, ?, ?, NOW())
-        ");
-        $stmt->execute([
-            $event,
-            $details,
-            $severity,
-            $_SERVER['REMOTE_ADDR'] ?? '',
-            $_SERVER['HTTP_USER_AGENT'] ?? ''
-        ]);
-    } catch (PDOException $e) {
-        error_log("Erreur log sécurité : " . $e->getMessage());
+function requireAdmin() {
+    requireLogin();
+    if ($_SESSION['user']['role'] !== 'admin') {
+        header("Location: ../unauthorized.php");
+        exit();
     }
 }
 
-/**
- * Validation d'email
- */
-function isValidEmail($email) {
-    return filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
-}
-
-/**
- * Validation de numéro de téléphone ivoirien
- */
-function isValidPhone($phone) {
-    // Format ivoirien : +225 XX XX XX XX XX ou 07/05/01 XX XX XX XX
-    $pattern = '/^(\+225\s?)?[0-9]{2}\s?[0-9]{2}\s?[0-9]{2}\s?[0-9]{2}\s?[0-9]{2}$/';
-    return preg_match($pattern, $phone);
-}
-
-/**
- * Génération de mot de passe aléatoire
- */
-function generateRandomPassword($length = 12) {
-    $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*';
-    $password = '';
-    
-    for ($i = 0; $i < $length; $i++) {
-        $password .= $chars[random_int(0, strlen($chars) - 1)];
-    }
-    
-    return $password;
-}
-
-/**
- * Vérification de l'intégrité d'un fichier uploadé
- */
-function validateFileUpload($file, $allowedTypes = ['jpg', 'png', 'pdf'], $maxSize = 5242880) {
-    $errors = [];
-    
-    if ($file['error'] !== UPLOAD_ERR_OK) {
-        $errors[] = 'Erreur lors de l\'upload du fichier';
-        return $errors;
-    }
-    
-    if ($file['size'] > $maxSize) {
-        $errors[] = 'Fichier trop volumineux (max ' . ($maxSize / 1024 / 1024) . 'MB)';
-    }
-    
-    $extension = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-    if (!in_array($extension, $allowedTypes)) {
-        $errors[] = 'Type de fichier non autorisé';
-    }
-    
-    // Vérification MIME type
-    $finfo = finfo_open(FILEINFO_MIME_TYPE);
-    $mimeType = finfo_file($finfo, $file['tmp_name']);
-    finfo_close($finfo);
-    
-    $allowedMimes = [
-        'jpg' => 'image/jpeg',
-        'jpeg' => 'image/jpeg',
-        'png' => 'image/png',
-        'gif' => 'image/gif',
-        'pdf' => 'application/pdf',
-        'doc' => 'application/msword',
-        'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    ];
-    
-    if (isset($allowedMimes[$extension]) && $mimeType !== $allowedMimes[$extension]) {
-        $errors[] = 'Le contenu du fichier ne correspond pas à son extension';
-    }
-    
-    return $errors;
-}
-
-/**
- * Détection d'injection SQL basique
- */
-function detectSQLInjection($input) {
-    $patterns = [
-        '/(\b(SELECT|INSERT|UPDATE|DELETE|DROP|UNION|CREATE|ALTER)\b)/i',
-        '/(\-\-|\#|\/\*|\*\/)/i',
-        '/(\bOR\b.*\b=\b|\bAND\b.*\b=\b)/i'
-    ];
-    
-    foreach ($patterns as $pattern) {
-        if (preg_match($pattern, $input)) {
-            return true;
-        }
-    }
-    
-    return false;
-}
-
-/**
- * Détection d'injection XSS
- */
-function detectXSS($input) {
-    $patterns = [
-        '/<script[^>]*>.*?<\/script>/is',
-        '/javascript:/i',
-        '/on\w+\s*=/i',
-        '/<iframe[^>]*>.*?<\/iframe>/is'
-    ];
-    
-    foreach ($patterns as $pattern) {
-        if (preg_match($pattern, $input)) {
-            return true;
-        }
-    }
-    
-    return false;
-}
-
-/**
- * Blocage d'IP malveillante
- */
-function blockMaliciousIP($ip, $reason = 'Activité suspecte') {
-    global $pdo;
-    
-    if (!$pdo) return false;
-    
-    try {
-        $stmt = $pdo->prepare("
-            INSERT INTO blocked_ips (ip_address, reason, date_blocked) 
-            VALUES (?, ?, NOW())
-            ON DUPLICATE KEY UPDATE attempts = attempts + 1, last_attempt = NOW()
-        ");
-        
-        return $stmt->execute([$ip, $reason]);
-    } catch (PDOException $e) {
-        error_log("Erreur blocage IP : " . $e->getMessage());
-        return false;
+function requireStudent() {
+    requireLogin();
+    if ($_SESSION['user']['role'] !== 'eleve') {
+        header("Location: ../unauthorized.php");
+        exit();
     }
 }
 
-/**
- * Vérification si une IP est bloquée
- */
-function isIPBlocked($ip) {
-    global $pdo;
-    
-    if (!$pdo) return false;
-    
-    try {
-        $stmt = $pdo->prepare("
-            SELECT COUNT(*) FROM blocked_ips 
-            WHERE ip_address = ? AND date_blocked > DATE_SUB(NOW(), INTERVAL 24 HOUR)
-        ");
-        $stmt->execute([$ip]);
-        
-        return $stmt->fetchColumn() > 0;
-    } catch (PDOException $e) {
-        error_log("Erreur vérification IP : " . $e->getMessage());
-        return false;
+function requireParent() {
+    requireLogin();
+    if ($_SESSION['user']['role'] !== 'parent') {
+        header("Location: ../unauthorized.php");
+        exit();
     }
 }
 
-/**
- * Génération de token sécurisé pour reset password
- */
-function generateSecureToken($length = 64) {
-    return bin2hex(random_bytes($length / 2));
+function requireTeacher() {
+    requireLogin();
+    if ($_SESSION['user']['role'] !== 'enseignant') {
+        header("Location: ../unauthorized.php");
+        exit();
+    }
 }
-
-/**
- * Hashage sécurisé de mot de passe
- */
-function hashPassword($password) {
-    return password_hash($password, PASSWORD_ARGON2ID, [
-        'memory_cost' => 65536,
-        'time_cost' => 4,
-        'threads' => 3
-    ]);
-}
-
-/**
- * Vérification de mot de passe
- */
-function verifyPassword($password, $hash) {
-    return password_verify($password, $hash);
-}
-?>
