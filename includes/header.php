@@ -1,9 +1,4 @@
 <?php
-// =====================================
-// includes/header.php
-// Navigation principale améliorée - VERSION CORRIGÉE ET OPTIMISÉE
-// =====================================
-
 // Démarrage de session si pas déjà fait
 if (session_status() == PHP_SESSION_NONE) {
     session_start();
@@ -12,13 +7,12 @@ if (session_status() == PHP_SESSION_NONE) {
 // Détermine la page active pour la navigation
 $page_actuelle = basename($_SERVER['PHP_SELF'], '.php');
 
-// Vérifie si l'utilisateur a des notifications non lues
+// Vérifie les notifications
 $notifications_count = 0;
-// Note : La fonction estConnecte() et la variable $pdo doivent être définies ailleurs
 if (function_exists('estConnecte') && estConnecte() && isset($pdo)) {
     try {
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND lu = 0");
-        $stmt->execute([$_SESSION['user_id']]);
+        $stmt->execute([$_SESSION['user_id'] ?? 0]);
         $notifications_count = $stmt->fetchColumn();
         $_SESSION['notifications_count'] = $notifications_count;
     } catch (PDOException $e) {
@@ -27,30 +21,38 @@ if (function_exists('estConnecte') && estConnecte() && isset($pdo)) {
     }
 }
 
-// Fonction pour générer les classes CSS actives
-function getNavClass($current_page, $target_pages = []) {
-    if (is_string($target_pages)) {
-        $target_pages = [$target_pages];
+// Récupération sécurisée du nom complet
+$fullname = 'Utilisateur'; // valeur par défaut
+
+if (!empty($_SESSION['user']) && is_array($_SESSION['user'])) {
+    $prenom = isset($_SESSION['user']['prenoms']) ? $_SESSION['user']['prenoms'] : '';
+    $nom    = isset($_SESSION['user']['nom']) ? $_SESSION['user']['nom'] : '';
+    $fullname_temp = trim("$prenom $nom");
+    if ($fullname_temp !== '') {
+        $fullname = $fullname_temp;
+    } elseif (isset($_SESSION['user']['username'])) {
+        $fullname = $_SESSION['user']['username'];
+    } elseif (isset($_SESSION['user']['email'])) {
+        $fullname = $_SESSION['user']['email'];
     }
-    
-    if (in_array($current_page, $target_pages)) {
-        return 'text-blue-600 font-semibold border-b-2 border-blue-600';
-    }
-    return 'text-gray-700 hover:text-blue-600';
 }
 
-// Fonction pour les classes mobile
+// Fonctions pour navigation
+function getNavClass($current_page, $target_pages = []) {
+    if (is_string($target_pages)) $target_pages = [$target_pages];
+    return in_array($current_page, $target_pages)
+        ? 'text-blue-600 font-semibold border-b-2 border-blue-600'
+        : 'text-gray-700 hover:text-blue-600';
+}
+
 function getMobileNavClass($current_page, $target_pages = []) {
-    if (is_string($target_pages)) {
-        $target_pages = [$target_pages];
-    }
-    
-    if (in_array($current_page, $target_pages)) {
-        return 'bg-blue-50 text-blue-600 border-l-4 border-blue-600';
-    }
-    return 'text-gray-700 hover:bg-gray-50';
+    if (is_string($target_pages)) $target_pages = [$target_pages];
+    return in_array($current_page, $target_pages)
+        ? 'bg-blue-50 text-blue-600 border-l-4 border-blue-600'
+        : 'text-gray-700 hover:bg-gray-50';
 }
 ?>
+
 
 <nav class="bg-white shadow-lg fixed w-full top-0 z-50" role="navigation" aria-label="Navigation principale">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -97,22 +99,22 @@ function getMobileNavClass($current_page, $target_pages = []) {
                          role="menu"
                          aria-labelledby="vie-scolaire-btn">
                         <div class="py-1">
-                            <a href="vie-scolaire.php" 
+                            <a href="./vie-scolaire.php" 
                                class="block px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150"
                                role="menuitem">
                                 <i class="fas fa-school mr-2 w-4" aria-hidden="true"></i>Présentation
                             </a>
-                            <a href="emplois-temps.php" 
+                            <a href="./emplois-temps.php" 
                                class="block px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150"
                                role="menuitem">
                                 <i class="fas fa-calendar-alt mr-2 w-4" aria-hidden="true"></i>Emplois du temps
                             </a>
-                            <a href="calendrier.php" 
+                            <a href="./calendrier.php" 
                                class="block px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150"
                                role="menuitem">
                                 <i class="fas fa-calendar mr-2 w-4" aria-hidden="true"></i>Calendrier scolaire
                             </a>
-                            <a href="resultats.php" 
+                            <a href="./resultats.php" 
                                class="block px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150"
                                role="menuitem">
                                 <i class="fas fa-chart-bar mr-2 w-4" aria-hidden="true"></i>Résultats
@@ -135,27 +137,22 @@ function getMobileNavClass($current_page, $target_pages = []) {
                          role="menu"
                          aria-labelledby="gestion-btn">
                         <div class="py-1">
-                            <a href="admin/gestion_albums.php" 
+                            <a href="./gestion_albums.php" 
                                class="block px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150"
                                role="menuitem">
                                 <i class="fas fa-images mr-2 w-4" aria-hidden="true"></i>Gestion des albums
                             </a>
-                            <a href="gestion_annonces.php" 
+                            <a href="./gestion_annonces.php" 
                                class="block px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150"
                                role="menuitem">
                                 <i class="fas fa-bullhorn mr-2 w-4" aria-hidden="true"></i>Gestion annonces
                             </a>
-                            <a href="gestion_photos.php" 
-                               class="block px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150"
-                               role="menuitem">
-                                <i class="fas fa-camera mr-2 w-4" aria-hidden="true"></i>Gestion photos
-                            </a>
-                            <a href="gestion_articles.php" 
+                            <a href="./gestion_articles.php" 
                                class="block px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150"
                                role="menuitem">
                                 <i class="fas fa-newspaper mr-2 w-4" aria-hidden="true"></i>Gestion articles
                             </a>
-                            <a href="gestion_videos.php" 
+                            <a href="./gestion_videos.php" 
                                class="block px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150"
                                role="menuitem">
                                 <i class="fas fa-video mr-2 w-4" aria-hidden="true"></i>Gestion vidéos
@@ -235,12 +232,18 @@ function getMobileNavClass($current_page, $target_pages = []) {
                              class="absolute right-0 mt-2 w-64 bg-white rounded-md shadow-lg border opacity-0 invisible transform translate-y-2 transition-all duration-200 z-50"
                              role="menu">
                             <div class="py-1">
-                                <div class="px-4 py-3 border-b border-gray-100 bg-gray-50">
-                                    <p class="text-sm font-medium text-gray-900"><?= securiser($_SESSION['prenoms'] . ' ' . $_SESSION['nom']) ?></p>
-                                    <p class="text-xs text-gray-500 capitalize"><?= ucfirst(getTypeUtilisateur()) ?></p>
-                                    <p class="text-xs text-gray-500"><?= securiser($_SESSION['email'] ?? '') ?></p>
-                                </div>
-                                
+                               <div class="px-4 py-3 border-b border-gray-100 bg-gray-50">
+                                <?php
+                                    $prenom = $_SESSION['user']['prenoms'] ?? '';
+                                    $nom    = $_SESSION['user']['nom'] ?? '';
+                                    $email  = $_SESSION['user']['email'] ?? '';
+                                    $fullname = trim("$prenom $nom") ?: 'Utilisateur';
+                                ?>
+                                <p class="text-sm font-medium text-gray-900"><?= securiser($fullname) ?></p>
+                                <p class="text-xs text-gray-500 capitalize"><?= ucfirst(getTypeUtilisateur()) ?></p>
+                                <p class="text-xs text-gray-500"><?= securiser($email) ?></p>
+                            </div>
+
                                 <?php 
                                 $user_type = getTypeUtilisateur();
                                 switch($user_type):
@@ -622,7 +625,8 @@ function getMobileNavClass($current_page, $target_pages = []) {
     // Fonctions de confirmation et de gestion
     function confirmerDeconnexion() {
         if (confirm("Êtes-vous sûr de vouloir vous déconnecter ?")) {
-            window.location.href = 'deconnexion.php'; // Remplacez par votre page de déconnexion
+            // Redirection vers logout.php à la racine du projet
+            window.location.href = "/cselitesweb/logout.php";
         }
     }
 

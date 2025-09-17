@@ -3,8 +3,8 @@
  * Fichier de déconnexion sécurisée
  * Cours Secondaire Elites Divo
  * 
- * Gère la déconnexion des utilisateurs avec nettoyage complet des sessions
- * et journalisation des événements de sécurité.
+ * Gère la déconnexion des utilisateurs avec nettoyage complet des sessions,
+ * suppression des cookies et journalisation des événements de sécurité.
  */
 
 session_start();
@@ -14,7 +14,7 @@ require_once 'config/database.php';
 require_once 'includes/functions.php';
 require_once 'includes/security.php'; // Contient logSecurityEvent et cleanExpiredSessions
 
-// Définir la fonction logSecurityEvent si elle n'existe pas
+// Définir logSecurityEvent si inexistant
 if (!function_exists('logSecurityEvent')) {
     function logSecurityEvent($eventType, $message, $level = 'info') {
         $logFile = __DIR__ . '/logs/security.log';
@@ -30,26 +30,22 @@ if (!estConnecte()) {
     exit;
 }
 
-// Variables pour le logging
+// Récupération des informations pour le log
 $userId = $_SESSION['user_id'] ?? 'unknown';
 $userType = $_SESSION['type_utilisateur'] ?? 'unknown';
 $username = $_SESSION['username'] ?? 'unknown';
 $ipAddress = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+$userAgent = $_SERVER['HTTP_USER_AGENT'] ?? 'unknown';
 
 try {
     $pdo = getDatabase();
-    
-    // Enregistrer la déconnexion dans la base de données (optionnel)
-    $logStmt = $pdo->prepare("
+
+    // Enregistrement dans la table logs_connexions
+    $stmt = $pdo->prepare("
         INSERT INTO logs_connexions (user_id, type_utilisateur, action, ip_address, user_agent, created_at) 
         VALUES (?, ?, 'logout', ?, ?, NOW())
     ");
-    $logStmt->execute([
-        $userId,
-        $userType,
-        $ipAddress,
-        $_SERVER['HTTP_USER_AGENT'] ?? ''
-    ]);
+    $stmt->execute([$userId, $userType, $ipAddress, $userAgent]);
 
     logSecurityEvent('logout_success', "Déconnexion réussie: $username ($userType) depuis $ipAddress", 'info');
 
@@ -68,7 +64,7 @@ if (isset($_COOKIE[session_name()])) {
     setcookie(session_name(), '', time() - 3600, '/', '', isset($_SERVER['HTTPS']), true);
 }
 
-// Supprimer d'autres cookies liés à l'authentification
+// Supprimer les cookies liés à l'authentification
 $cookiesToDelete = ['remember_token', 'user_preferences', 'last_activity'];
 foreach ($cookiesToDelete as $cookieName) {
     if (isset($_COOKIE[$cookieName])) {
@@ -76,19 +72,19 @@ foreach ($cookiesToDelete as $cookieName) {
     }
 }
 
-// Nettoyer les sessions expirées (maintenance)
+// Nettoyer les sessions expirées
 if (function_exists('cleanExpiredSessions')) {
     cleanExpiredSessions();
 }
 
-// Déterminer la page de redirection
+// Déterminer la page de redirection sécurisée
 $redirect = $_GET['redirect'] ?? 'login.php';
 $allowedRedirects = ['index.php', 'login.php', 'contact.php', 'about.php'];
 if (!in_array($redirect, $allowedRedirects)) {
     $redirect = 'login.php';
 }
 
+// Redirection avec message
 $message = urlencode('Vous avez été déconnecté avec succès.');
 header("Location: {$redirect}?message=logout_success&msg={$message}");
 exit;
-?>

@@ -263,14 +263,29 @@ try {
             <!-- Sidebar -->
             <div class="lg:col-span-1">
                 <div class="bg-white rounded-lg shadow-sm p-6 mb-6">
-                    <div class="text-center mb-6">
+                   <div class="text-center mb-6">
                         <div class="w-20 h-20 rounded-full mx-auto mb-3 bg-gradient-to-r from-purple-500 to-purple-600 flex items-center justify-center text-white text-2xl font-bold">
-                            <?= strtoupper(substr($enseignant_info['prenoms'], 0, 1) . substr($enseignant_info['nom'], 0, 1)) ?>
+                            <?= isset($enseignant_info['prenoms'], $enseignant_info['nom']) 
+                                ? strtoupper(substr($enseignant_info['prenoms'], 0, 1) . substr($enseignant_info['nom'], 0, 1)) 
+                                : '' ?>
                         </div>
-                        <h3 class="font-semibold text-gray-900" id="sidebar-teacher-name"><?= securiser($enseignant_info['prenoms'] . ' ' . $enseignant_info['nom']) ?></h3>
-                        <p class="text-sm text-gray-600" id="sidebar-teacher-subject"><?= securiser($enseignant_info['matiere_principale']) ?></p>
-                        <p class="text-xs text-gray-500 mt-1">ID: ens<?= str_pad($enseignant_info['id'], 3, '0', STR_PAD_LEFT) ?></p>
+                        <h3 class="font-semibold text-gray-900" id="sidebar-teacher-name">
+                            <?= isset($enseignant_info['prenoms'], $enseignant_info['nom']) 
+                                ? securiser($enseignant_info['prenoms'] . ' ' . $enseignant_info['nom']) 
+                                : 'Nom non défini' ?>
+                        </h3>
+                        <p class="text-sm text-gray-600" id="sidebar-teacher-subject">
+                            <?= isset($enseignant_info['matiere_principale']) 
+                                ? securiser($enseignant_info['matiere_principale']) 
+                                : 'Matière non définie' ?>
+                        </p>
+                        <p class="text-xs text-gray-500 mt-1">
+                            ID: ens<?= isset($enseignant_info['id']) 
+                                ? str_pad($enseignant_info['id'], 3, '0', STR_PAD_LEFT) 
+                                : '000' ?>
+                        </p>
                     </div>
+
                     
                     <nav class="space-y-2">
                         <button class="nav-item w-full flex items-center px-3 py-2 text-sm font-medium rounded-md bg-purple-100 text-purple-700" data-section="dashboard">

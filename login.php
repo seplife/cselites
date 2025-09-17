@@ -63,8 +63,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     break;
                 case 'parent':
-                    if (!preg_match('/^PARENT\d{3,}$/i', $identifier)) {
-                        throw new Exception("Numéro parent invalide (format attendu : PARENT001).");
+                    if (!filter_var($identifier, FILTER_VALIDATE_EMAIL)) {
+                        throw new Exception("Veuillez saisir une adresse email valide pour le parent.");
                     }
                     break;
                 default: // admin/enseignant
@@ -80,6 +80,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($checkStmt->fetch()) {
                 throw new Exception("Nom d'utilisateur déjà utilisé.");
             }
+
+            // Vérifier unicité identifiant
+            if ($userType === 'eleve') {
+                $checkStmt = $pdo->prepare("SELECT id FROM eleves WHERE numero_etudiant = ?");
+                $checkStmt->execute([strtoupper($identifier)]);
+                if ($checkStmt->fetch()) {
+                    throw new Exception("Ce numéro d'étudiant est déjà utilisé.");
+                }
+            } elseif ($userType === 'parent') {
+                // Pour les parents, on va utiliser l'email comme identifiant unique
+                $checkStmt = $pdo->prepare("SELECT id FROM parents WHERE email = ?");
+                $checkStmt->execute([$identifier]);
+                if ($checkStmt->fetch()) {
+                    throw new Exception("Cette adresse email est déjà utilisée.");
+                }
+            } else {
+                $checkStmt = $pdo->prepare("SELECT id FROM utilisateurs WHERE email = ?");
+                $checkStmt->execute([$identifier]);
+                if ($checkStmt->fetch()) {
+                    throw new Exception("Cette adresse email est déjà utilisée.");
+                }
+            }
         }
 
         // Rate limiting
@@ -90,21 +112,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Déterminer la colonne identifiant
         $identifierColumn = match($userType) {
             'eleve'      => 'numero_etudiant',
-            'parent'     => 'numero_parent',
+            'parent'     => 'email',
             default      => 'email'
         };
 
-        // Vérifier utilisateur existant
-        if (in_array($userType, ['eleve', 'parent'], true)) {
-            $table = $userType === 'eleve' ? 'eleves' : 'parents';
-            $sql = "SELECT u.*, {$table}.id AS profile_id 
-                    FROM {$table} t
-                    JOIN utilisateurs u ON t.user_id = u.id
-                    WHERE LOWER(t.{$identifierColumn}) = LOWER(?)";
+        // Vérifier utilisateur existant pour connexion
+        if ($userType === 'eleve') {
+            $sql = "SELECT u.*, e.id AS profile_id 
+                    FROM eleves e
+                    JOIN utilisateurs u ON e.user_id = u.id
+                    WHERE LOWER(e.numero_etudiant) = LOWER(?) AND u.type_utilisateur = ?";
             $stmt = $pdo->prepare($sql);
-            $stmt->execute([$identifier]);
+            $stmt->execute([$identifier, $userType]);
+        } elseif ($userType === 'parent') {
+            $sql = "SELECT u.*, p.id AS profile_id 
+                    FROM parents p
+                    JOIN utilisateurs u ON p.user_id = u.id
+                    WHERE LOWER(p.email) = LOWER(?) AND u.type_utilisateur = ?";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute([$identifier, $userType]);
         } else {
-            $stmt = $pdo->prepare("SELECT * FROM utilisateurs WHERE LOWER({$identifierColumn}) = LOWER(?) AND type_utilisateur = ?");
+            $stmt = $pdo->prepare("SELECT * FROM utilisateurs WHERE LOWER(email) = LOWER(?) AND type_utilisateur = ?");
             $stmt->execute([$identifier, $userType]);
         }
 
@@ -121,24 +149,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $passwordHash = password_hash($password, PASSWORD_DEFAULT);
                 $email = in_array($userType, ['eleve', 'parent']) ? null : $identifier;
 
-                $stmt = $pdo->prepare("INSERT INTO utilisateurs (username, email, password_hash, type_utilisateur, statut) 
-                                       VALUES (?, ?, ?, ?, 'actif')");
+                // Insérer dans la table utilisateurs
+                $stmt = $pdo->prepare("INSERT INTO utilisateurs (username, email, password_hash, type_utilisateur, statut, created_at) 
+                                       VALUES (?, ?, ?, ?, 'actif', NOW())");
                 $stmt->execute([$username, $email, $passwordHash, $userType]);
                 $userId = $pdo->lastInsertId();
 
                 $profileId = null;
+                
+                // Créer le profil spécifique selon le type d'utilisateur
                 if ($userType === 'eleve') {
-                    $stmt = $pdo->prepare("INSERT INTO eleves (user_id, numero_etudiant) VALUES (?, ?)");
-                    $stmt->execute([$userId, strtoupper($identifier)]);
+                    $stmt = $pdo->prepare("INSERT INTO eleves (user_id, numero_etudiant, nom, prenoms, date_naissance, sexe, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())");
+                    $stmt->execute([$userId, strtoupper($identifier), '', '', '2000-01-01', 'M']); // Valeurs par défaut à mettre à jour plus tard
                     $profileId = $pdo->lastInsertId();
                 } elseif ($userType === 'parent') {
-                    $stmt = $pdo->prepare("INSERT INTO parents (user_id, numero_parent) VALUES (?, ?)");
-                    $stmt->execute([$userId, strtoupper($identifier)]);
+                    $stmt = $pdo->prepare("INSERT INTO parents (user_id, nom_complet, relation, email, contact_principal, created_at) VALUES (?, ?, ?, ?, ?, NOW())");
+                    $stmt->execute([$userId, '', 'autre', $identifier, 1]); // nom_complet à mettre à jour plus tard
                     $profileId = $pdo->lastInsertId();
                 }
+                // Pour enseignant et admin, pas de table séparée nécessaire dans ce cas
 
                 $pdo->commit();
 
+                // Reconstituer l'objet utilisateur pour la session
                 $user = [
                     'id'              => $userId,
                     'username'        => $username,
@@ -174,16 +207,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $messageClass = "bg-green-100 text-green-700 border-green-300";
         }
 
-        // Démarrage session
+        // Démarrage session - CORRECTION: utiliser le bon type d'utilisateur
         $_SESSION['loggedin']         = true;
         $_SESSION['user_id']          = $user['id'];
-        $_SESSION['type_utilisateur'] = $userType;
+        $_SESSION['type_utilisateur'] = $user['type_utilisateur']; // Utiliser celui de la BDD, pas $userType
         $_SESSION['username']         = $user['username'] ?? $user['email'];
         $_SESSION['derniere_activite']= time();
         $_SESSION['ip_address']       = $_SERVER['REMOTE_ADDR'];
         $_SESSION['user_agent']       = $_SERVER['HTTP_USER_AGENT'] ?? '';
 
-        if (isset($user['profile_id'])) {
+        if (isset($user['profile_id']) && $user['profile_id']) {
             $_SESSION['profile_id'] = $user['profile_id'];
         }
 
@@ -193,18 +226,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $updateStmt = $pdo->prepare("UPDATE utilisateurs SET derniere_connexion = NOW() WHERE id = ?");
         $updateStmt->execute([$user['id']]);
 
-        logSecurityEvent('login_success', "Connexion: $identifier ($userType)", 'info');
+        logSecurityEvent('login_success', "Connexion: $identifier ({$user['type_utilisateur']})", 'info');
         cleanExpiredSessions();
 
-        // Redirection
+        // Redirection - CORRECTION: utiliser le type d'utilisateur correct
         $redirectMap = [
             'eleve'      => 'espace-eleves.php',
             'parent'     => 'espace-parents.php',
             'enseignant' => 'espace-enseignants.php',
             'admin'      => 'admin/dashboard.php'
         ];
-        $redirectUrl = $_GET['redirect'] ?? $redirectMap[$userType];
-        header("refresh:2;url=" . $redirectUrl);
+        $redirectUrl = $_GET['redirect'] ?? $redirectMap[$user['type_utilisateur']];
+        
+        // Redirection immédiate pour éviter les problèmes d'affichage
+        if ($isSuccess) {
+            header("Location: " . $redirectUrl);
+            exit;
+        }
 
     } catch (Exception $e) {
         error_log("Erreur auth : " . $e->getMessage());
@@ -265,12 +303,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             
             <!-- En-tête -->
             <div class="text-center">
-                <!-- <img src="assets/images/logo.png" alt="Logo CSED" class="mx-auto h-16 w-auto" onerror="this.style.display='none'">-->
                 <h2 id="main-title" class="mt-6 text-3xl font-extrabold text-gray-900">Connexion</h2>
                 <p id="main-subtitle" class="mt-2 text-sm text-gray-600">Accédez à votre espace personnel</p>
             </div>
 
             <!-- Messages d'alerte -->
+            <?php if (!empty($message)): ?>
+            <div class="p-4 text-sm rounded-lg border <?= $messageClass ?>" role="alert">
+                <div class="flex items-center">
+                    <i class="<?= $isSuccess ? 'fas fa-check-circle text-green-600' : 'fas fa-exclamation-triangle text-red-600' ?> mr-2"></i>
+                    <span><?= htmlspecialchars($message) ?></span>
+                </div>
+            </div>
+            <?php endif; ?>
+
             <div id="alert-message" class="hidden p-4 text-sm rounded-lg border" role="alert">
                 <div class="flex items-center">
                     <i id="alert-icon" class="mr-2"></i>
@@ -372,21 +418,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <!-- Informations d'inscription -->
                 <div id="register-info" class="hidden text-center text-xs text-gray-600 bg-blue-50 p-3 rounded-lg">
                     <i class="fas fa-info-circle text-blue-500 mr-1"></i>
-                    <strong>Note :</strong> Pour les élèves et parents, utilisez votre numéro d'identification. Pour les enseignants et administrateurs, utilisez votre adresse email.
+                    <strong>Note :</strong> Pour les élèves, utilisez votre numéro d'identification. Pour les parents, enseignants et administrateurs, utilisez votre adresse email.
                     <div class="mt-2 text-blue-700">
                         <div><strong>Format élève :</strong> ELEVE001, ELEVE002, etc.</div>
-                        <div><strong>Format parent :</strong> PARENT001, PARENT002, etc.</div>
-                    </div>
-                </div>
-
-                <!-- Message de succès après inscription -->
-                <div id="success-message" class="hidden text-center text-sm bg-green-50 border border-green-200 text-green-700 p-3 rounded-lg">
-                    <i class="fas fa-check-circle text-green-500 mr-2"></i>
-                    <strong>Inscription réussie !</strong> Redirection vers votre espace...
-                    <div class="mt-2">
-                        <div class="w-full bg-green-200 rounded-full h-2">
-                            <div id="progress-bar" class="bg-green-500 h-2 rounded-full transition-all duration-1000" style="width: 0%"></div>
-                        </div>
+                        <div><strong>Format parent :</strong> votre adresse email</div>
                     </div>
                 </div>
 
@@ -410,20 +445,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </button>
                 </div>
             </div>
-
-            <!-- Comptes de test (en mode développement)
-            <div id="test-accounts" class="mt-6 p-4 bg-yellow-50 border border-yellow-200 rounded-md">
-                <h4 class="text-sm font-medium text-yellow-800 mb-2">
-                    <i class="fas fa-info-circle mr-2"></i>Comptes de démonstration
-                </h4>
-                <div class="text-xs text-yellow-700 space-y-1">
-                    <div><strong>Élève:</strong> ELEVE001 / password123</div>
-                    <div><strong>Parent:</strong> PARENT001 / password123</div>
-                    <div><strong>Enseignant:</strong> prof@cselitesdivo.ci / password123</div>
-                    <div><strong>Administration:</strong> admin@cselitesdivo.ci / password123</div>
-                </div>
-            </div>
-            -->
 
             <!-- Infos contact -->
             <div class="text-center text-sm text-gray-600 mt-8">
@@ -524,9 +545,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     type: "text"
                 },
                 parent: {
-                    label: "Numéro de parent",
-                    placeholder: "Ex: PARENT001",
-                    type: "text"
+                    label: "Email",
+                    placeholder: "Ex: parent@email.ci",
+                    type: "email"
                 }
             };
 
@@ -658,9 +679,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         return;
                     }
                     
-                    if (currentUserType === 'parent' && !identifier.match(/^PARENT\d{3,}$/i)) {
+                    if (currentUserType === 'parent' && !identifier.includes('@')) {
                         e.preventDefault();
-                        showAlert('Le numéro de parent doit suivre le format PARENT001.', 'error');
+                        showAlert('Veuillez saisir une adresse email valide pour le parent.', 'error');
                         return;
                     }
                     
@@ -725,22 +746,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             const closeModal = document.getElementById('close-modal');
             const cancelReset = document.getElementById('cancel-reset');
 
-            forgotPasswordBtn.addEventListener('click', () => {
-                forgotPasswordModal.classList.remove('hidden');
-            });
+            if (forgotPasswordBtn) {
+                forgotPasswordBtn.addEventListener('click', () => {
+                    forgotPasswordModal.classList.remove('hidden');
+                });
+            }
 
             [closeModal, cancelReset].forEach(btn => {
-                btn.addEventListener('click', () => {
-                    forgotPasswordModal.classList.add('hidden');
-                });
+                if (btn) {
+                    btn.addEventListener('click', () => {
+                        forgotPasswordModal.classList.add('hidden');
+                    });
+                }
             });
 
             // Fermer le modal en cliquant sur l'arrière-plan
-            forgotPasswordModal.addEventListener('click', (e) => {
-                if (e.target === forgotPasswordModal) {
-                    forgotPasswordModal.classList.add('hidden');
-                }
-            });
+            if (forgotPasswordModal) {
+                forgotPasswordModal.addEventListener('click', (e) => {
+                    if (e.target === forgotPasswordModal) {
+                        forgotPasswordModal.classList.add('hidden');
+                    }
+                });
+            }
 
             // Initialisation
             toggleAction('login');

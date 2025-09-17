@@ -16,11 +16,14 @@ if (!estConnecte()) {
 $user_type = getTypeUtilisateur();
 $page_titre = "Emplois du temps";
 
+// Initialisation 🔥
+$emplois_temps = [];
+$classes = [];
+$semaines = [];
+$grille_emploi = [];
+
 try {
     $pdo = getDatabase();
-    $emplois_temps = [];
-    $classes = [];
-    $semaines = [];
     
     // Filtres
     $classe_filter = $_GET['classe'] ?? '';
@@ -169,7 +172,6 @@ try {
     }
     
     // Organiser les emplois du temps par grille
-    $grille_emploi = [];
     foreach ($emplois_temps as $cours) {
         $creneau = $cours['heure_debut'] . '-' . $cours['heure_fin'];
         $jour = $cours['jour'];
@@ -188,10 +190,12 @@ try {
 } catch (PDOException $e) {
     ajouterMessage("Erreur lors du chargement des emplois du temps : " . $e->getMessage(), 'error');
     $emplois_temps = [];
+    $grille_emploi = []; // 🔥 fallback propre
 }
 
 include 'includes/header.php';
 ?>
+
 
 <!DOCTYPE html>
 <html lang="fr">

@@ -412,6 +412,48 @@ $messages = getMessages();
             from { opacity: 0; transform: translateY(20px); }
             to { opacity: 1; transform: translateY(0); }
         }
+
+               .modal { 
+    display: none; 
+    position: fixed;
+    inset: 0; /* prend tout l’écran */
+    background: rgba(0,0,0,0.5); /* fond semi-transparent */
+    backdrop-filter: blur(5px);
+    z-index: 1000;
+
+    /* centrage */
+    justify-content: center; 
+    align-items: center;
+}
+
+.modal.active { 
+    display: flex; 
+}
+
+.modal .glass-effect {
+    width: 100%;
+    max-width: 700px;   /* élargie (au lieu de 480px) */
+    max-height: 80vh;   /* toujours limitée en hauteur */
+    overflow-y: auto;
+    padding: 2rem;      /* un peu plus d’air */
+    border-radius: 1rem;
+    animation: scaleIn 0.4s ease-out;
+}
+
+/* Animation d’apparition fluide */
+@keyframes scaleIn {
+    from { opacity: 0; transform: scale(0.9); }
+    to { opacity: 1; transform: scale(1); }
+}
+
+/* Responsive mobile */
+@media (max-width: 640px) {
+    .modal .glass-effect {
+        max-width: 90%; /* occupe presque toute la largeur */
+        max-height: 85vh;
+        padding: 1rem;
+    }
+}
     </style>
 </head>
 
