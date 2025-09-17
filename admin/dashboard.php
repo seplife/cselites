@@ -499,19 +499,19 @@ if (isset($_GET['action']) && $_GET['action'] === 'get_stats') {
                         <div class="text-xs uppercase tracking-wider text-blue-200 font-semibold px-4 py-2">
                             Gestion Contenu
                         </div>
-                        <a href="../gestion_albums.php" class="sidebar-item flex items-center px-4 py-3 text-blue-100 hover:text-white hover:bg-white hover:bg-opacity-20 rounded-xl transition-all">
+                        <a href="./gestion_albums.php" class="sidebar-item flex items-center px-4 py-3 text-blue-100 hover:text-white hover:bg-white hover:bg-opacity-20 rounded-xl transition-all">
                             <i class="fas fa-images mr-3 w-5"></i>
                             <span>Albums Photos</span>
                         </a>
-                        <a href="../gestion_annonces.php" class="sidebar-item flex items-center px-4 py-3 text-blue-100 hover:text-white hover:bg-white hover:bg-opacity-20 rounded-xl transition-all">
+                        <a href="./gestion_annonces.php" class="sidebar-item flex items-center px-4 py-3 text-blue-100 hover:text-white hover:bg-white hover:bg-opacity-20 rounded-xl transition-all">
                             <i class="fas fa-bullhorn mr-3 w-5"></i>
                             <span>Annonces</span>
                         </a>
-                        <a href="../gestion_articles.php" class="sidebar-item flex items-center px-4 py-3 text-blue-100 hover:text-white hover:bg-white hover:bg-opacity-20 rounded-xl transition-all">
+                        <a href="./gestion_articles.php" class="sidebar-item flex items-center px-4 py-3 text-blue-100 hover:text-white hover:bg-white hover:bg-opacity-20 rounded-xl transition-all">
                             <i class="fas fa-newspaper mr-3 w-5"></i>
                             <span>Articles</span>
                         </a>
-                        <a href="../gestion_videos.php" class="sidebar-item flex items-center px-4 py-3 text-blue-100 hover:text-white hover:bg-white hover:bg-opacity-20 rounded-xl transition-all">
+                        <a href="./gestion_videos.php" class="sidebar-item flex items-center px-4 py-3 text-blue-100 hover:text-white hover:bg-white hover:bg-opacity-20 rounded-xl transition-all">
                             <i class="fas fa-video mr-3 w-5"></i>
                             <span>Vidéos</span>
                         </a>
