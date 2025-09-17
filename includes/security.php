@@ -1,7 +1,7 @@
 <?php
 // =====================================
 // includes/security.php
-// Fonctions de sécurité
+// Fonctions de sécurité complètes
 // =====================================
 
 // Démarre la session si elle n'est pas déjà active
@@ -9,31 +9,9 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-/* =====================================================
-   Protection CSRF
-   ===================================================== */
-
 /**
- * Génère un token CSRF sécurisé
+ * Fonction de rate limiting pour éviter les attaques par force brute
  */
-function generateCSRFToken() {
-    if (empty($_SESSION['csrf_token'])) {
-        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-    }
-    return $_SESSION['csrf_token'];
-}
-
-/**
- * Vérifie un token CSRF soumis
- */
-function validateCSRFToken($token) {
-    return isset($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], $token);
-}
-
-/* =====================================================
-   Protection brute-force et entrée utilisateur
-   ===================================================== */
-
 function checkRateLimit($identifier, $maxAttempts = 5, $timeWindow = 300) {
     $key = 'rate_limit_' . hash('sha256', $identifier);
     $now = time();
@@ -58,60 +36,154 @@ function checkRateLimit($identifier, $maxAttempts = 5, $timeWindow = 300) {
 }
 
 /**
- * Nettoyage des entrées
+ * Fonction de nettoyage des entrées utilisateur
  */
 function sanitizeInput($input, $type = 'string') {
+    if ($input === null || $input === '') {
+        return '';
+    }
+    
+    // Nettoyer les données de base
+    $input = trim($input);
+    
     switch ($type) {
         case 'email':
-            return filter_var(trim($input), FILTER_SANITIZE_EMAIL);
+            return filter_var($input, FILTER_SANITIZE_EMAIL);
         case 'int':
-            return filter_var($input, FILTER_SANITIZE_NUMBER_INT);
+        case 'integer':
+            return (int) filter_var($input, FILTER_SANITIZE_NUMBER_INT);
         case 'float':
-            return filter_var($input, FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION);
+            return (float) filter_var($input, FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION);
         case 'url':
-            return filter_var(trim($input), FILTER_SANITIZE_URL);
+            return filter_var($input, FILTER_SANITIZE_URL);
         case 'string':
         default:
-            return htmlspecialchars(trim($input), ENT_QUOTES, 'UTF-8');
+            return htmlspecialchars($input, ENT_QUOTES, 'UTF-8');
     }
 }
 
 /**
- * Validation forte des mots de passe
+ * Génère un token CSRF sécurisé
  */
-function validatePassword($password) {
-    $errors = [];
-    if (strlen($password) < 8) $errors[] = "Le mot de passe doit contenir au moins 8 caractères";
-    if (!preg_match('/[A-Z]/', $password)) $errors[] = "Le mot de passe doit contenir au moins une majuscule";
-    if (!preg_match('/[a-z]/', $password)) $errors[] = "Le mot de passe doit contenir au moins une minuscule";
-    if (!preg_match('/[0-9]/', $password)) $errors[] = "Le mot de passe doit contenir au moins un chiffre";
-    if (!preg_match('/[^A-Za-z0-9]/', $password)) $errors[] = "Le mot de passe doit contenir au moins un caractère spécial";
-    return empty($errors) ? true : $errors;
+function generateCSRFToken() {
+    if (empty($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf_token'];
 }
 
-/* =====================================================
-   Chiffrement des données
-   ===================================================== */
-
-function encryptData($data, $key = null) {
-    if ($key === null) $key = hash('sha256', DB_NAME . 'encryption_salt', true);
-    $iv = random_bytes(16);
-    $encrypted = openssl_encrypt($data, 'AES-256-CBC', $key, OPENSSL_RAW_DATA, $iv);
-    return base64_encode($iv . $encrypted);
+/**
+ * Vérifie un token CSRF soumis
+ */
+function validateCSRFToken($token) {
+    return isset($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], $token);
 }
 
-function decryptData($encryptedData, $key = null) {
-    if ($key === null) $key = hash('sha256', DB_NAME . 'encryption_salt', true);
-    $data = base64_decode($encryptedData);
-    $iv = substr($data, 0, 16);
-    $encrypted = substr($data, 16);
-    return openssl_decrypt($encrypted, 'AES-256-CBC', $key, OPENSSL_RAW_DATA, $iv);
+/**
+ * Log des événements de sécurité
+ */
+function logSecurityEvent($event, $details = '', $level = 'info') {
+    $logFile = __DIR__ . '/../logs/security.log';
+    
+    // Créer le dossier logs s'il n'existe pas
+    $logDir = dirname($logFile);
+    if (!is_dir($logDir)) {
+        mkdir($logDir, 0755, true);
+    }
+    
+    $timestamp = date('Y-m-d H:i:s');
+    $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+    $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? 'unknown';
+    $userId = $_SESSION['user_id'] ?? 'anonymous';
+    
+    $logEntry = sprintf(
+        "[%s] [%s] Event: %s | User: %s | IP: %s | Details: %s | User-Agent: %s\n",
+        $timestamp,
+        strtoupper($level),
+        $event,
+        $userId,
+        $ip,
+        $details,
+        $userAgent
+    );
+    
+    // Écrire dans le fichier de log
+    file_put_contents($logFile, $logEntry, FILE_APPEND | LOCK_EX);
 }
 
-/* =====================================================
-   Gestion des permissions et sécurité
-   ===================================================== */
+/**
+ * Nettoie les sessions expirées
+ */
+function cleanExpiredSessions() {
+    // Vérifier si la session actuelle est valide
+    if (isset($_SESSION['derniere_activite'])) {
+        $sessionTimeout = 3600; // 1 heure
+        if (time() - $_SESSION['derniere_activite'] > $sessionTimeout) {
+            session_destroy();
+            return false;
+        }
+        $_SESSION['derniere_activite'] = time();
+    }
+    return true;
+}
 
+/**
+ * Vérifie si l'utilisateur est connecté et redirige sinon
+ */
+function requireLogin() {
+    if (!estConnecte()) {
+        header("Location: ../login.php?error=login_required");
+        exit();
+    }
+}
+
+/**
+ * Vérifie si l'utilisateur est admin et redirige sinon
+ */
+function requireAdmin() {
+    requireLogin();
+    if (!isset($_SESSION['type_utilisateur']) || $_SESSION['type_utilisateur'] !== 'admin') {
+        header("Location: ../login.php?error=access_denied");
+        exit();
+    }
+}
+
+/**
+ * Vérifie si l'utilisateur est enseignant et redirige sinon
+ */
+function requireTeacher() {
+    requireLogin();
+    if (!isset($_SESSION['type_utilisateur']) || $_SESSION['type_utilisateur'] !== 'enseignant') {
+        header("Location: ../login.php?error=access_denied");
+        exit();
+    }
+}
+
+/**
+ * Vérifie si l'utilisateur est élève et redirige sinon
+ */
+function requireStudent() {
+    requireLogin();
+    if (!isset($_SESSION['type_utilisateur']) || $_SESSION['type_utilisateur'] !== 'eleve') {
+        header("Location: ../login.php?error=access_denied");
+        exit();
+    }
+}
+
+/**
+ * Vérifie si l'utilisateur est parent et redirige sinon
+ */
+function requireParent() {
+    requireLogin();
+    if (!isset($_SESSION['type_utilisateur']) || $_SESSION['type_utilisateur'] !== 'parent') {
+        header("Location: ../login.php?error=access_denied");
+        exit();
+    }
+}
+
+/**
+ * Vérifie les permissions générales
+ */
 function hasPermission($permission, $userId = null) {
     if ($userId === null && !isset($_SESSION['user_id'])) return false;
     $userId = $userId ?? $_SESSION['user_id'];
@@ -127,46 +199,4 @@ function hasPermission($permission, $userId = null) {
     if (!isset($permissions[$userType])) return false;
     return in_array('*', $permissions[$userType]) || in_array($permission, $permissions[$userType]);
 }
-
-/* =====================================================
-   Contrôles d’accès par rôle
-   ===================================================== */
-
-function requireLogin() {
-    if (!isset($_SESSION['user'])) {
-        header("Location: ../login.php?error=login_required");
-        exit();
-    }
-}
-
-function requireAdmin() {
-    requireLogin();
-    if ($_SESSION['user']['role'] !== 'admin') {
-        header("Location: ../unauthorized.php");
-        exit();
-    }
-}
-
-function requireStudent() {
-    requireLogin();
-    if ($_SESSION['user']['role'] !== 'eleve') {
-        header("Location: ../unauthorized.php");
-        exit();
-    }
-}
-
-function requireParent() {
-    requireLogin();
-    if ($_SESSION['user']['role'] !== 'parent') {
-        header("Location: ../unauthorized.php");
-        exit();
-    }
-}
-
-function requireTeacher() {
-    requireLogin();
-    if ($_SESSION['user']['role'] !== 'enseignant') {
-        header("Location: ../unauthorized.php");
-        exit();
-    }
-}
+?>

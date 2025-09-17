@@ -4,21 +4,20 @@ require_once 'config/database.php';
 require_once 'includes/functions.php';
 require_once 'includes/security.php';
 
-$page = 'login';
 $pageTitle = 'Connexion / Inscription - Cours Secondaire Elites Divo';
 $message = '';
 $messageClass = '';
-$redirect = $_GET['redirect'] ?? '';
 $isSuccess = false;
 
 $pdo = getDatabase();
 
+// Si déjà connecté → rediriger
 if (estConnecte()) {
     $redirectMap = [
-        'eleve' => 'espace-eleves.php',
-        'parent' => 'espace-parents.php',
+        'eleve'      => 'espace-eleves.php',
+        'parent'     => 'espace-parents.php',
         'enseignant' => 'espace-enseignants.php',
-        'admin' => 'admin/dashboard.php'
+        'admin'      => 'admin/dashboard.php'
     ];
     header('Location: ' . ($redirectMap[$_SESSION['type_utilisateur']] ?? 'index.php'));
     exit;
@@ -26,14 +25,14 @@ if (estConnecte()) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
-        $action = sanitizeInput($_POST['action'] ?? 'login', 'string');
-        $userType = sanitizeInput($_POST['userType'] ?? '', 'string');
+        $action     = sanitizeInput($_POST['action'] ?? 'login', 'string');
+        $userType   = sanitizeInput($_POST['userType'] ?? '', 'string');
         $identifier = sanitizeInput($_POST['identifier'] ?? '', 'string');
-        $password = $_POST['password'] ?? '';
-        $username = sanitizeInput($_POST['username'] ?? '', 'string');
+        $password   = $_POST['password'] ?? '';
+        $username   = sanitizeInput($_POST['username'] ?? '', 'string');
 
-        // Validation des données de base
-        if (!in_array($userType, ['eleve','parent','enseignant','admin'])) {
+        // Vérif type utilisateur
+        if (!in_array($userType, ['eleve', 'parent', 'enseignant', 'admin'], true)) {
             throw new Exception("Type d'utilisateur invalide.");
         }
 
@@ -41,81 +40,67 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception("Veuillez remplir tous les champs obligatoires.");
         }
 
-        if ($action === 'register' && empty($username)) {
-            throw new Exception("Le nom d'utilisateur est obligatoire pour l'inscription.");
-        }
-
-        // Validations spécifiques à l'inscription
+        // Validation inscription
         if ($action === 'register') {
-            // Validation du mot de passe
-            if (strlen($password) < 6) {
-                throw new Exception("Le mot de passe doit contenir au moins 6 caractères.");
+            if (empty($username)) {
+                throw new Exception("Le nom d'utilisateur est obligatoire pour l'inscription.");
             }
-
-            // Vérification de la confirmation du mot de passe
-            $confirmPassword = $_POST['confirm_password'] ?? '';
-            if ($password !== $confirmPassword) {
-                throw new Exception("Les mots de passe ne correspondent pas.");
-            }
-
-            // Validation du nom d'utilisateur
             if (strlen($username) < 3) {
                 throw new Exception("Le nom d'utilisateur doit contenir au moins 3 caractères.");
             }
+            if (strlen($password) < 6) {
+                throw new Exception("Le mot de passe doit contenir au moins 6 caractères.");
+            }
+            if (($password !== ($_POST['confirm_password'] ?? ''))) {
+                throw new Exception("Les mots de passe ne correspondent pas.");
+            }
 
-            // Validation du format de l'identifiant selon le type
-            switch($userType) {
+            // Format identifiant
+            switch ($userType) {
                 case 'eleve':
                     if (!preg_match('/^ELEVE\d{3,}$/i', $identifier)) {
-                        throw new Exception("Le numéro d'étudiant doit suivre le format ELEVE001.");
+                        throw new Exception("Numéro étudiant invalide (format attendu : ELEVE001).");
                     }
                     break;
                 case 'parent':
                     if (!preg_match('/^PARENT\d{3,}$/i', $identifier)) {
-                        throw new Exception("Le numéro de parent doit suivre le format PARENT001.");
+                        throw new Exception("Numéro parent invalide (format attendu : PARENT001).");
                     }
                     break;
-                case 'enseignant':
-                case 'admin':
+                default: // admin/enseignant
                     if (!filter_var($identifier, FILTER_VALIDATE_EMAIL)) {
                         throw new Exception("Veuillez saisir une adresse email valide.");
                     }
                     break;
             }
 
-            // Vérification de l'unicité du nom d'utilisateur
+            // Vérifier unicité username
             $checkStmt = $pdo->prepare("SELECT id FROM utilisateurs WHERE username = ?");
             $checkStmt->execute([$username]);
             if ($checkStmt->fetch()) {
-                throw new Exception("Ce nom d'utilisateur est déjà utilisé.");
+                throw new Exception("Nom d'utilisateur déjà utilisé.");
             }
         }
 
         // Rate limiting
         if (!checkRateLimit($identifier . '_' . $_SERVER['REMOTE_ADDR'], 5, 900)) {
-            throw new Exception("Trop de tentatives. Veuillez patienter 15 minutes.");
+            throw new Exception("Trop de tentatives. Réessayez dans 15 minutes.");
         }
 
-        // Détection injection
-        if (detectSQLInjection($identifier) || detectXSS($identifier)) {
-            blockMaliciousIP($_SERVER['REMOTE_ADDR'], 'Tentative d\'injection SQL/XSS');
-            throw new Exception("Caractères non autorisés détectés.");
-        }
-
-        // Définir la colonne identifiant
+        // Déterminer la colonne identifiant
         $identifierColumn = match($userType) {
-            'eleve' => 'numero_etudiant',
-            'parent' => 'numero_parent',
-            default => 'email'
+            'eleve'      => 'numero_etudiant',
+            'parent'     => 'numero_parent',
+            default      => 'email'
         };
 
-        // Vérifier si l'utilisateur existe
-        if (in_array($userType, ['eleve','parent'])) {
+        // Vérifier utilisateur existant
+        if (in_array($userType, ['eleve', 'parent'], true)) {
             $table = $userType === 'eleve' ? 'eleves' : 'parents';
-            $sql = "SELECT utilisateurs.*, {$table}.id AS profile_id 
-                    FROM {$table} 
-                    JOIN utilisateurs ON {$table}.user_id = utilisateurs.id
-                    WHERE LOWER({$table}.{$identifierColumn}) = LOWER(?)";
+            $sql = "SELECT u.*, {$table}.id AS profile_id 
+                    FROM {$table} t
+                    JOIN utilisateurs u ON t.user_id = u.id
+                    WHERE LOWER(t.{$identifierColumn}) = LOWER(?)";
             $stmt = $pdo->prepare($sql);
             $stmt->execute([$identifier]);
         } else {
@@ -125,24 +110,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $user = $stmt->fetch();
 
+        // --- INSCRIPTION ---
         if ($action === 'register') {
             if ($user) {
-                throw new Exception("Ce compte existe déjà. Vous pouvez vous connecter directement.");
+                throw new Exception("Ce compte existe déjà. Connectez-vous directement.");
             }
 
-            // Transaction pour créer le compte
             $pdo->beginTransaction();
-            
             try {
-                // Créer l'utilisateur
                 $passwordHash = password_hash($password, PASSWORD_DEFAULT);
-                $email = ($userType === 'eleve' || $userType === 'parent') ? null : $identifier;
-                
-                $stmt = $pdo->prepare("INSERT INTO utilisateurs (username, email, password_hash, type_utilisateur, statut) VALUES (?, ?, ?, ?, 'actif')");
+                $email = in_array($userType, ['eleve', 'parent']) ? null : $identifier;
+
+                $stmt = $pdo->prepare("INSERT INTO utilisateurs (username, email, password_hash, type_utilisateur, statut) 
+                                       VALUES (?, ?, ?, ?, 'actif')");
                 $stmt->execute([$username, $email, $passwordHash, $userType]);
                 $userId = $pdo->lastInsertId();
 
-                // Créer profil élève/parent si nécessaire
+                $profileId = null;
                 if ($userType === 'eleve') {
                     $stmt = $pdo->prepare("INSERT INTO eleves (user_id, numero_etudiant) VALUES (?, ?)");
                     $stmt->execute([$userId, strtoupper($identifier)]);
@@ -151,86 +135,79 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt = $pdo->prepare("INSERT INTO parents (user_id, numero_parent) VALUES (?, ?)");
                     $stmt->execute([$userId, strtoupper($identifier)]);
                     $profileId = $pdo->lastInsertId();
-                } else {
-                    $profileId = null;
                 }
 
                 $pdo->commit();
 
                 $user = [
-                    'id' => $userId,
-                    'username' => $username,
-                    'email' => $email,
-                    'type_utilisateur' => $userType,
-                    'statut' => 'actif',
-                    'profile_id' => $profileId
+                    'id'              => $userId,
+                    'username'        => $username,
+                    'email'           => $email,
+                    'type_utilisateur'=> $userType,
+                    'statut'          => 'actif',
+                    'profile_id'      => $profileId
                 ];
 
                 $isSuccess = true;
-                $message = "Compte créé avec succès ! Connexion automatique en cours...";
+                $message = "Compte créé avec succès ! Connexion automatique...";
                 $messageClass = "bg-green-100 text-green-700 border-green-300";
-                
-                logSecurityEvent('register_success', "Inscription réussie: $identifier ($userType)", 'info');
+
+                logSecurityEvent('register_success', "Inscription: $identifier ($userType)", 'info');
 
             } catch (Exception $e) {
                 $pdo->rollBack();
                 throw $e;
             }
 
-        } else {
-            // Connexion
-            if (!$user) {
+        } 
+        // --- CONNEXION ---
+        else {
+            if (!$user || !password_verify($password, $user['password_hash'])) {
                 throw new Exception("Identifiant ou mot de passe incorrect.");
             }
             if ($user['statut'] !== 'actif') {
-                throw new Exception("Compte inactif ou suspendu. Contactez l'administration.");
-            }
-            if (!verifyPassword($password, $user['password_hash'])) {
-                throw new Exception("Identifiant ou mot de passe incorrect.");
+                throw new Exception("Compte inactif ou suspendu.");
             }
 
-            $message = "Connexion réussie ! Redirection en cours...";
-            $messageClass = "bg-green-100 text-green-700 border-green-300";
             $isSuccess = true;
+            $message = "Connexion réussie !";
+            $messageClass = "bg-green-100 text-green-700 border-green-300";
         }
 
-        // Connexion réussie (inscription ou login)
-        $_SESSION['loggedin'] = true;
-        $_SESSION['user_id'] = $user['id'];
+        // Démarrage session
+        $_SESSION['loggedin']         = true;
+        $_SESSION['user_id']          = $user['id'];
         $_SESSION['type_utilisateur'] = $userType;
-        $_SESSION['username'] = $user['username'] ?? $user['email'];
-        $_SESSION['derniere_activite'] = time();
-        $_SESSION['ip_address'] = $_SERVER['REMOTE_ADDR'];
-        $_SESSION['user_agent'] = $_SERVER['HTTP_USER_AGENT'] ?? '';
-        
+        $_SESSION['username']         = $user['username'] ?? $user['email'];
+        $_SESSION['derniere_activite']= time();
+        $_SESSION['ip_address']       = $_SERVER['REMOTE_ADDR'];
+        $_SESSION['user_agent']       = $_SERVER['HTTP_USER_AGENT'] ?? '';
+
         if (isset($user['profile_id'])) {
             $_SESSION['profile_id'] = $user['profile_id'];
         }
 
         generateCSRFToken();
-        
-        // Mettre à jour la dernière connexion
+
+        // Dernière connexion
         $updateStmt = $pdo->prepare("UPDATE utilisateurs SET derniere_connexion = NOW() WHERE id = ?");
         $updateStmt->execute([$user['id']]);
 
-        logSecurityEvent('login_success', "Connexion réussie: $identifier ($userType)", 'info');
+        logSecurityEvent('login_success', "Connexion: $identifier ($userType)", 'info');
         cleanExpiredSessions();
 
-        // Redirection selon le type d'utilisateur
+        // Redirection
         $redirectMap = [
-            'eleve' => 'espace-eleves.php',
-            'parent' => 'espace-parents.php',
+            'eleve'      => 'espace-eleves.php',
+            'parent'     => 'espace-parents.php',
             'enseignant' => 'espace-enseignants.php',
-            'admin' => 'admin/dashboard.php'
+            'admin'      => 'admin/dashboard.php'
         ];
-
-        $redirectUrl = $redirect ?? $redirectMap[$userType];
-        
-        // Redirection avec délai pour permettre à l'utilisateur de voir le message
+        $redirectUrl = $_GET['redirect'] ?? $redirectMap[$userType];
         header("refresh:2;url=" . $redirectUrl);
 
     } catch (Exception $e) {
-        error_log("Erreur connexion/inscription : " . $e->getMessage());
+        error_log("Erreur auth : " . $e->getMessage());
         $message = $e->getMessage();
         $messageClass = "bg-red-100 text-red-700 border-red-300";
         $isSuccess = false;

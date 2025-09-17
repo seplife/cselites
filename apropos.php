@@ -146,7 +146,7 @@ try {
                 <div class="order-2 lg:order-1">
                     <h2 class="text-3xl md:text-4xl font-bold text-gray-900 mb-6">Notre Histoire</h2>
                     <p class="text-gray-600 mb-4 leading-relaxed">
-                        Fondé en 1985, le Cours Secondaire Elites Divo est né de la vision d'offrir une éducation de qualité aux jeunes de la région de Divo. Depuis près de quatre décennies, nous nous sommes imposés comme une référence en matière d'excellence académique.
+                        Fondé en 2012, le Cours Secondaire Elites Divo est né de la vision d'offrir une éducation de qualité aux jeunes de la région de Divo. Depuis plus d'une décennie, nous nous sommes imposés comme une référence en matière d'excellence académique.
                     </p>
                     <p class="text-gray-600 mb-6 leading-relaxed">
                         Notre établissement a formé des milliers d'élèves qui occupent aujourd'hui des postes de responsabilité dans divers secteurs d'activité, contribuant ainsi au développement de la Côte d'Ivoire et de l'Afrique.

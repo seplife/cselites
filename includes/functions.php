@@ -323,4 +323,20 @@ function afficherMessages() {
     }
 }
 
+
+/**
+ * Alias de addMessage() vers afficherMessage()
+ */
+function addMessage($type, $message) {
+    return afficherMessage($type, $message);
+}
+
+/**
+ * Alias de logActivity() vers logAction()
+ */
+function logActivity($action, $details = '') {
+    return logAction($action, $details);
+}
+
+
 ?>
